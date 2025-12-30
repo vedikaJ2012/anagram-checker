@@ -2,39 +2,45 @@ import { connect, StringCodec } from "nats";
 
 const sc = StringCodec();
 
-async function startService() {
-  // 1️⃣ Connect to NATS
+// helper function to normalize words
+function normalize(word) {
+  return word
+    .toLowerCase()
+    .replace(/[^a-z]/g, "") // remove spaces & special characters
+    .split("")
+    .sort()
+    .join("");
+}
+
+async function startAnagramService() {
+  // connect to NATS server
   const nc = await connect({ servers: "localhost:4222" });
   console.log("✅ Anagram service listening on subject: anagram.check");
 
-  // 2️⃣ Subscribe
-  const sub = nc.subscribe("anagram.check");
+  // subscribe to subject
+  const subscription = nc.subscribe("anagram.check");
 
-  for await (const msg of sub) {
+  for await (const msg of subscription) {
     try {
-      // 3️⃣ Decode message
-      const raw = sc.decode(msg.data);
-      console.log("📩 Raw input:", raw);
+      // decode incoming message
+      const input = sc.decode(msg.data);
+      console.log("📩 Received:", input);
 
-      // 4️⃣ Parse JSON
-      const data = JSON.parse(raw);
+      const { word1, word2 } = JSON.parse(input);
 
-      const { word1, word2 } = data;
-
-      if (
-        typeof word1 !== "string" ||
-        typeof word2 !== "string"
-      ) {
-        throw new Error("word1 and word2 must be strings");
+      // basic validation
+      if (!word1 || !word2) {
+        throw new Error("Both word1 and word2 are required");
       }
 
-      // 5️⃣ Normalize words
-      const normalize = (s) =>
-        s.toLowerCase().replace(/[^a-z]/g, "").split("").sort().join("");
+      if (typeof word1 !== "string" || typeof word2 !== "string") {
+        throw new Error("Inputs must be strings");
+      }
 
+      // anagram check
       const isAnagram = normalize(word1) === normalize(word2);
 
-      // 6️⃣ Send response
+      // send response
       const response = {
         word1,
         word2,
@@ -42,14 +48,18 @@ async function startService() {
       };
 
       msg.respond(sc.encode(JSON.stringify(response)));
-    } catch (err) {
+    } catch (error) {
+      // error response
       msg.respond(
         sc.encode(
-          JSON.stringify({ error: err.message })
+          JSON.stringify({
+            error: error.message
+          })
         )
       );
     }
   }
 }
 
-startService();
+// start the service
+startAnagramService();
